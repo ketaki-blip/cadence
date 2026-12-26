@@ -1,7 +1,7 @@
 {
-  "name": "jobtrack-server",
+  "name": "cadence-server",
   "version": "1.0.0",
-  "description": "REST API for the JobTrack application tracker",
+  "description": "REST API for Cadence — job search tracker",
   "type": "module",
   "main": "src/server.js",
   "scripts": {

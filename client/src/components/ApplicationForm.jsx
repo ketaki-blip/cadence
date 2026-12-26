@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import FormField from './FormField';
 import Alert from './Alert';
 import { STATUSES } from '../utils/constants';
@@ -27,7 +28,6 @@ function fromApplication(app) {
   };
 }
 
-/** Client-side checks for instant feedback. The server validates again. */
 function validate(values) {
   const errors = {};
   if (!values.company.trim()) errors.company = 'Company is required';
@@ -87,28 +87,52 @@ export default function ApplicationForm({ initial, submitLabel, onSubmit }) {
   });
 
   return (
-    <form className="card form" onSubmit={handleSubmit} noValidate>
-      <Alert>{formError}</Alert>
+    <form className="card form-card" onSubmit={handleSubmit} noValidate>
+      {formError && (
+        <div className="form-section" style={{ paddingBottom: 0 }}>
+          <Alert>{formError}</Alert>
+        </div>
+      )}
 
-      <div className="grid-2">
-        <FormField label="Company *" {...field('company')} maxLength={100} autoFocus />
-        <FormField label="Role *" {...field('role')} maxLength={100} />
-        <FormField label="Status" as="select" {...field('status')}>
-          {STATUSES.map((s) => (
-            <option key={s.value} value={s.value}>{s.label}</option>
-          ))}
-        </FormField>
-        <FormField label="Location" {...field('location')} maxLength={100} placeholder="e.g. Pune / Remote" />
-        <FormField label="Job posting URL" type="url" {...field('jobUrl')} placeholder="https://…" />
-        <FormField label="Salary / CTC" {...field('salary')} maxLength={50} placeholder="e.g. 8 LPA" />
-        <FormField label="Applied on" type="date" {...field('appliedDate')} />
-        <FormField label="Follow up on" type="date" {...field('followUpDate')} />
+      <div className="form-section">
+        <div className="form-section-title">Role details</div>
+        <div className="grid-2">
+          <FormField label="Company *" {...field('company')} maxLength={100} placeholder="e.g. Stripe" autoFocus />
+          <FormField label="Role *" {...field('role')} maxLength={100} placeholder="e.g. Frontend Engineer" />
+          <FormField label="Status" as="select" {...field('status')}>
+            {STATUSES.map((s) => (
+              <option key={s.value} value={s.value}>{s.label}</option>
+            ))}
+          </FormField>
+          <FormField label="Location" {...field('location')} maxLength={100} placeholder="e.g. Pune / Remote" />
+        </div>
+        <FormField label="Job posting URL" type="url" {...field('jobUrl')} placeholder="https://..." />
       </div>
 
-      <FormField label="Notes" as="textarea" rows={4} maxLength={2000} {...field('notes')}
-        placeholder="Recruiter name, interview rounds, questions asked…" />
+      <div className="form-section">
+        <div className="form-section-title">Timeline & compensation</div>
+        <div className="grid-2">
+          <FormField label="Applied on" type="date" {...field('appliedDate')} />
+          <FormField label="Follow up on" type="date" {...field('followUpDate')} />
+        </div>
+        <FormField label="Salary / CTC" {...field('salary')} maxLength={50} placeholder="e.g. 12 LPA" />
+      </div>
+
+      <div className="form-section">
+        <div className="form-section-title">Notes</div>
+        <FormField
+          label="Recruiter, rounds & takeaways"
+          as="textarea"
+          rows={4}
+          maxLength={2000}
+          {...field('notes')}
+          placeholder="Interview rounds, recruiter contact, questions asked…"
+        />
+        <div className="char-count">{values.notes.length} / 2000</div>
+      </div>
 
       <div className="form-actions">
+        <Link to="/applications" className="btn btn-ghost">Cancel</Link>
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? 'Saving…' : submitLabel}
         </button>

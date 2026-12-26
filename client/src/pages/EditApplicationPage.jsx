@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import ApplicationForm from '../components/ApplicationForm';
 import Spinner from '../components/Spinner';
 import Alert from '../components/Alert';
+import { ArrowLeftIcon } from '../components/Icons';
 
 export default function EditApplicationPage() {
   const { id } = useParams();
@@ -24,7 +25,10 @@ export default function EditApplicationPage() {
     return (
       <>
         <Alert>{error}</Alert>
-        <Link to="/applications">← Back to applications</Link>
+        <Link to="/applications" className="back-link">
+          <ArrowLeftIcon />
+          <span>Back to applications</span>
+        </Link>
       </>
     );
   }
@@ -32,9 +36,13 @@ export default function EditApplicationPage() {
 
   return (
     <>
-      <div className="page-head">
-        <h1>Edit: {application.company}</h1>
-        <Link to="/applications" className="btn btn-ghost">Cancel</Link>
+      <div>
+        <Link to="/applications" className="back-link">
+          <ArrowLeftIcon />
+          <span>Back to applications</span>
+        </Link>
+        <h1>{application.company}</h1>
+        <p className="muted" style={{ marginTop: '0.2rem' }}>{application.role}</p>
       </div>
       <ApplicationForm initial={application} submitLabel="Save changes" onSubmit={handleSubmit} />
     </>
