@@ -10,6 +10,22 @@ const optionalDate = z
   .optional()
   .transform((v) => (v === '' ? null : v));
 
+const safeHttpUrl = z
+  .string()
+  .trim()
+  .url('Job URL must be a valid URL')
+  .refine(
+    (value) => {
+      try {
+        const protocol = new URL(value).protocol;
+        return protocol === 'http:' || protocol === 'https:';
+      } catch {
+        return false;
+      }
+    },
+    { message: 'Job URL must start with http:// or https://' }
+  );
+
 export const registerSchema = z.object({
   name: requiredString('Name').trim().min(2, 'Name must be at least 2 characters').max(60),
   email: requiredString('Email').trim().toLowerCase().email('Enter a valid email'),
@@ -30,16 +46,24 @@ const applicationBase = z.object({
   role: requiredString('Role').trim().min(1, 'Role is required').max(100),
   status: z.enum(STATUSES).default('applied'),
   location: z.string().trim().max(100).optional(),
-  jobUrl: z
-    .union([z.string().trim().url('Job URL must be a valid URL'), z.literal('')])
-    .optional(),
+  jobUrl: z.union([safeHttpUrl, z.literal('')]).optional(),
   salary: z.string().trim().max(50).optional(),
   appliedDate: optionalDate,
   followUpDate: optionalDate,
   notes: z.string().max(2000).optional(),
 });
 
-export const createApplicationSchema = applicationBase;
+const datesInOrder = (obj) => {
+  if (obj.appliedDate instanceof Date && obj.followUpDate instanceof Date) {
+    return obj.followUpDate >= obj.appliedDate;
+  }
+  return true;
+};
+
+export const createApplicationSchema = applicationBase.refine(datesInOrder, {
+  message: 'Follow-up date cannot be before the applied date',
+  path: ['followUpDate'],
+});
 
 // PATCH: every field optional, but at least one must be present
 export const updateApplicationSchema = applicationBase
@@ -47,11 +71,18 @@ export const updateApplicationSchema = applicationBase
   .extend({ status: z.enum(STATUSES).optional() })
   .refine((obj) => Object.keys(obj).length > 0, {
     message: 'Provide at least one field to update',
+  })
+  .refine(datesInOrder, {
+    message: 'Follow-up date cannot be before the applied date',
+    path: ['followUpDate'],
   });
 
-export const listQuerySchema = z.object({
+export const exportQuerySchema = z.object({
   status: z.enum(STATUSES).optional(),
   search: z.string().trim().max(100).optional(),
+});
+
+export const listQuerySchema = exportQuerySchema.extend({
   sort: z.enum(['newest', 'oldest', 'company', 'followUp']).default('newest'),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),

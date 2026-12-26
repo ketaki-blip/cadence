@@ -34,7 +34,10 @@ function validate(values) {
   if (!values.role.trim()) errors.role = 'Role is required';
   if (values.jobUrl.trim()) {
     try {
-      new URL(values.jobUrl.trim());
+      const parsed = new URL(values.jobUrl.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        errors.jobUrl = 'Job URL must start with http:// or https://';
+      }
     } catch {
       errors.jobUrl = 'Enter a full URL, e.g. https://example.com/job';
     }

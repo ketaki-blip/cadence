@@ -342,4 +342,68 @@ describe('GET /api/applications/export', () => {
     assert.ok(res.text.includes('"\'=HYPERLINK(""x"")"'));
     assert.ok(res.text.includes('"line1\nline2"'));
   });
+
+  it('neutralises tab-prefixed formulas and supports status/search filters', async () => {
+    await request(app)
+      .post('/api/applications')
+      .set(auth())
+      .send(sample({ company: 'Tab Co', notes: '\t=CMD()', status: 'interview' }));
+    await request(app)
+      .post('/api/applications')
+      .set(auth())
+      .send(sample({ company: 'Other Co', role: 'Designer', status: 'applied' }));
+
+    const res = await request(app).get('/api/applications/export?status=interview').set(auth());
+    const lines = rows(res.text);
+    assert.equal(lines.length, 2);
+    assert.ok(res.text.includes('"\'\t=CMD()"'));
+    assert.ok(!res.text.includes('Other Co'));
+  });
+});
+
+describe('security & date validation improvements', () => {
+  it('rejects javascript: and data: URLs in jobUrl', async () => {
+    for (const badUrl of ['javascript:alert(1)', 'data:text/html,<h1>hi</h1>']) {
+      const res = await request(app)
+        .post('/api/applications')
+        .set(auth())
+        .send(sample({ jobUrl: badUrl }));
+      assert.equal(res.status, 400);
+      assert.ok(res.body.error.details.some((d) => d.field === 'jobUrl'));
+    }
+  });
+
+  it('rejects followUpDate before appliedDate on create and PATCH', async () => {
+    const badCreate = await request(app)
+      .post('/api/applications')
+      .set(auth())
+      .send(sample({ appliedDate: '2026-05-10', followUpDate: '2026-05-01' }));
+    assert.equal(badCreate.status, 400);
+
+    const created = await request(app)
+      .post('/api/applications')
+      .set(auth())
+      .send(sample({ appliedDate: '2026-05-10', followUpDate: '2026-05-20' }));
+    assert.equal(created.status, 201);
+
+    const badPatch = await request(app)
+      .patch(`/api/applications/${created.body._id}`)
+      .set(auth())
+      .send({ followUpDate: '2026-05-01' });
+    assert.equal(badPatch.status, 400);
+    assert.ok(badPatch.body.error.details.some((d) => d.field === 'followUpDate'));
+  });
+
+  it('reports overdue follow-ups separately in stats', async () => {
+    const yesterday = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+    await request(app)
+      .post('/api/applications')
+      .set(auth())
+      .send(sample({ company: 'Overdue Co', status: 'applied', followUpDate: yesterday }));
+
+    const res = await request(app).get('/api/applications/stats').set(auth());
+    assert.equal(res.status, 200);
+    assert.equal(res.body.overdueFollowUps.length, 1);
+    assert.equal(res.body.overdueFollowUps[0].company, 'Overdue Co');
+  });
 });

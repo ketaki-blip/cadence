@@ -66,14 +66,21 @@ async function request(path, { method = 'GET', body, params } = {}) {
 }
 
 /** Downloads the CSV export as a Blob (request() only handles JSON). */
-async function exportApplications() {
+async function exportApplications(params) {
+  const url = new URL(`${BASE_URL}/api/applications/export`, window.location.origin);
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v);
+    }
+  }
+
   const headers = {};
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
 
   let res;
   try {
-    res = await fetch(`${BASE_URL}/api/applications/export`, { headers });
+    res = await fetch(url, { headers });
   } catch {
     throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.');
   }

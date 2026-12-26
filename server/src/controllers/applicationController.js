@@ -12,6 +12,16 @@ const SORTS = {
 // Escape user input before putting it in a RegExp (prevents regex injection / ReDoS)
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+function buildFilter(userId, { status, search } = {}) {
+  const filter = { user: userId };
+  if (status) filter.status = status;
+  if (search) {
+    const rx = new RegExp(escapeRegex(search), 'i');
+    filter.$or = [{ company: rx }, { role: rx }, { location: rx }];
+  }
+  return filter;
+}
+
 /** Every query is scoped to the logged-in user, so users can't see each other's data. */
 async function findOwned(id, userId) {
   if (!mongoose.isValidObjectId(id)) throw new AppError(400, 'Invalid application id');
@@ -23,13 +33,7 @@ async function findOwned(id, userId) {
 
 export async function listApplications(req, res) {
   const { status, search, sort, page, limit } = req.validated.query;
-
-  const filter = { user: req.userId };
-  if (status) filter.status = status;
-  if (search) {
-    const rx = new RegExp(escapeRegex(search), 'i');
-    filter.$or = [{ company: rx }, { role: rx }, { location: rx }];
-  }
+  const filter = buildFilter(req.userId, { status, search });
 
   const [items, total] = await Promise.all([
     Application.find(filter)
@@ -58,6 +62,16 @@ export async function createApplication(req, res) {
 export async function updateApplication(req, res) {
   const app = await findOwned(req.params.id, req.userId);
   Object.assign(app, req.validated.body);
+  // Check ordering against the merged document so partial PATCHes stay consistent
+  if (
+    app.appliedDate instanceof Date &&
+    app.followUpDate instanceof Date &&
+    app.followUpDate < app.appliedDate
+  ) {
+    throw new AppError(400, 'Validation failed', [
+      { field: 'followUpDate', message: 'Follow-up date cannot be before the applied date' },
+    ]);
+  }
   await app.save();
   res.json(app);
 }
@@ -76,7 +90,7 @@ export async function getStats(req, res) {
   const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const inAWeek = new Date(startOfToday.getTime() + 8 * 24 * 60 * 60 * 1000);
 
-  const [byStatus, upcomingFollowUps] = await Promise.all([
+  const [byStatus, upcomingFollowUps, overdueFollowUps] = await Promise.all([
     Application.aggregate([
       { $match: { user: userId } },
       { $group: { _id: '$status', count: { $sum: 1 } } },
@@ -89,6 +103,14 @@ export async function getStats(req, res) {
       .sort({ followUpDate: 1 })
       .limit(5)
       .select('company role followUpDate status'),
+    Application.find({
+      user: userId,
+      followUpDate: { $lt: startOfToday },
+      status: { $nin: ['rejected', 'offer'] },
+    })
+      .sort({ followUpDate: 1 })
+      .limit(5)
+      .select('company role followUpDate status'),
   ]);
 
   // Always return every status, including zeros, so the UI doesn't have to fill gaps
@@ -96,7 +118,7 @@ export async function getStats(req, res) {
   for (const { _id, count } of byStatus) counts[_id] = count;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
 
-  res.json({ total, counts, upcomingFollowUps });
+  res.json({ total, counts, upcomingFollowUps, overdueFollowUps });
 }
 
 const CSV_COLUMNS = [
@@ -117,12 +139,13 @@ const formatDate = (d) => (d instanceof Date && !isNaN(d) ? d.toISOString().slic
 /** Quote every field, double internal quotes, and neutralise spreadsheet formulas. */
 function csvField(value) {
   let s = value instanceof Date ? formatDate(value) : value == null ? '' : String(value);
-  if (/^[=+\-@]/.test(s)) s = `'${s}`;
+  if (/^[=+\-@\t\r\n]/.test(s)) s = `'${s}`;
   return `"${s.replace(/"/g, '""')}"`;
 }
 
 export async function exportApplications(req, res) {
-  const apps = await Application.find({ user: req.userId }).sort({ createdAt: -1 }).lean();
+  const filter = buildFilter(req.userId, req.validated?.query);
+  const apps = await Application.find(filter).sort({ createdAt: -1 }).lean();
 
   const lines = [CSV_COLUMNS.map(([header]) => csvField(header)).join(',')];
   for (const app of apps) {

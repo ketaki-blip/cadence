@@ -15,6 +15,7 @@ import {
   createApplicationSchema,
   updateApplicationSchema,
   listQuerySchema,
+  exportQuerySchema,
 } from '../validators/schemas.js';
 
 const router = Router();
@@ -23,7 +24,7 @@ router.use(requireAuth);
 
 // /stats and /export must come before /:id, otherwise they are treated as ids
 router.get('/stats', asyncHandler(getStats));
-router.get('/export', asyncHandler(exportApplications));
+router.get('/export', validate(exportQuerySchema, 'query'), asyncHandler(exportApplications));
 router.get('/', validate(listQuerySchema, 'query'), asyncHandler(listApplications));
 router.post('/', validate(createApplicationSchema), asyncHandler(createApplication));
 router.get('/:id', asyncHandler(getApplication));

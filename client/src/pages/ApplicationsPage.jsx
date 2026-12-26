@@ -14,6 +14,12 @@ const SORT_OPTIONS = [
   { value: 'followUp', label: 'Follow-up date' },
 ];
 
+function isOverdue(app) {
+  if (!app.followUpDate || app.status === 'offer' || app.status === 'rejected') return false;
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  return new Date(app.followUpDate).toISOString().slice(0, 10) < todayUtc;
+}
+
 export default function ApplicationsPage() {
   // Filters live in the URL so they survive refresh and can be bookmarked/linked
   const [params, setParams] = useSearchParams();
@@ -23,9 +29,23 @@ export default function ApplicationsPage() {
   const search = params.get('search') || '';
 
   const [searchInput, setSearchInput] = useState(search);
+  const [prevSearch, setPrevSearch] = useState(search);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+
+  // Keep input in sync when the URL changes externally (e.g. Back/Forward navigation)
+  if (search !== prevSearch) {
+    setPrevSearch(search);
+    setSearchInput(search);
+  }
+
+  const showNotice = useCallback((message) => {
+    setNotice(message);
+    setTimeout(() => setNotice((curr) => (curr === message ? '' : curr)), 2800);
+  }, []);
 
   const updateParams = useCallback(
     (changes) => {
@@ -70,9 +90,11 @@ export default function ApplicationsPage() {
 
   const handleStatusChange = async (app, newStatus) => {
     setBusyId(app._id);
+    setError('');
     try {
       const updated = await api.updateApplication(app._id, { status: newStatus });
       setData((d) => ({ ...d, items: d.items.map((a) => (a._id === app._id ? updated : a)) }));
+      showNotice(`Updated ${app.company} to ${newStatus}.`);
       // If filtering by status, the item no longer matches: reload the page
       if (status && newStatus !== status) load();
     } catch (err) {
@@ -83,10 +105,12 @@ export default function ApplicationsPage() {
   };
 
   const handleDelete = async (app) => {
-    if (!window.confirm(`Delete your application to ${app.company} (${app.role})?`)) return;
     setBusyId(app._id);
+    setConfirmDeleteId(null);
+    setError('');
     try {
       await api.deleteApplication(app._id);
+      showNotice(`Deleted ${app.company}.`);
       // Deleting the last item on a page should step back a page
       if (data.items.length === 1 && page > 1) updateParams({ page: String(page - 1) });
       else load();
@@ -100,8 +124,9 @@ export default function ApplicationsPage() {
   const [exporting, setExporting] = useState(false);
   const handleExport = async () => {
     setExporting(true);
+    setError('');
     try {
-      const blob = await api.exportApplications();
+      const blob = await api.exportApplications({ status, search });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -110,6 +135,7 @@ export default function ApplicationsPage() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      showNotice('Downloaded applications.csv.');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -117,15 +143,20 @@ export default function ApplicationsPage() {
     }
   };
 
-  const hasFilters = status || search;
+  const hasFilters = Boolean(status || search);
 
   return (
     <>
       <div className="page-head">
         <h1>Applications</h1>
         <div className="row-actions">
-          <button type="button" className="btn btn-ghost" onClick={handleExport} disabled={exporting}>
-            {exporting ? 'Exporting…' : 'Export CSV'}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleExport}
+            disabled={exporting}
+          >
+            {exporting ? 'Exporting…' : hasFilters ? 'Export filtered' : 'Export CSV'}
           </button>
           <Link to="/applications/new" className="btn btn-primary">+ Add application</Link>
         </div>
@@ -156,12 +187,20 @@ export default function ApplicationsPage() {
       </div>
 
       <Alert>{error}</Alert>
+      {notice && <Alert type="success">{notice}</Alert>}
 
       {!data ? (
         !error && <Spinner />
       ) : data.items.length === 0 ? (
         <div className="card empty">
-          {hasFilters ? (
+          {page > data.pagination.pages ? (
+            <>
+              <p className="muted">This page is empty.</p>
+              <button type="button" className="btn btn-ghost" onClick={() => updateParams({ page: '' })}>
+                Go to page 1
+              </button>
+            </>
+          ) : hasFilters ? (
             <p className="muted">No applications match these filters.</p>
           ) : (
             <>
@@ -185,41 +224,77 @@ export default function ApplicationsPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((app) => (
-                  <tr key={app._id} className={busyId === app._id ? 'row-busy' : ''}>
-                    <td>
-                      <strong>{app.company}</strong>
-                      {app.location && <div className="muted small">{app.location}</div>}
-                    </td>
-                    <td>
-                      {app.jobUrl ? (
-                        <a href={app.jobUrl} target="_blank" rel="noopener noreferrer">{app.role}</a>
-                      ) : app.role}
-                    </td>
-                    <td>
-                      <select
-                        className={`status-select badge-${app.status}`}
-                        value={app.status}
-                        disabled={busyId === app._id}
-                        onChange={(e) => handleStatusChange(app, e.target.value)}
-                        aria-label={`Status for ${app.company}`}
-                      >
-                        {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                      </select>
-                    </td>
-                    <td>{formatDate(app.appliedDate)}</td>
-                    <td>{formatDate(app.followUpDate)}</td>
-                    <td>
-                      <div className="row-actions">
-                      <Link to={`/applications/${app._id}/edit`} className="btn btn-ghost btn-sm">Edit</Link>
-                      <button type="button" className="btn btn-danger btn-sm" disabled={busyId === app._id}
-                        onClick={() => handleDelete(app)}>
-                        Delete
-                      </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {data.items.map((app) => {
+                  const overdue = isOverdue(app);
+                  const confirming = confirmDeleteId === app._id;
+                  return (
+                    <tr key={app._id} className={busyId === app._id ? 'row-busy' : ''}>
+                      <td>
+                        <strong>{app.company}</strong>
+                        {app.location && <div className="muted small">{app.location}</div>}
+                      </td>
+                      <td>
+                        {app.jobUrl ? (
+                          <a href={app.jobUrl} target="_blank" rel="noopener noreferrer">{app.role}</a>
+                        ) : app.role}
+                        {app.salary && <div className="muted small">{app.salary}</div>}
+                      </td>
+                      <td>
+                        <select
+                          className={`status-select badge-${app.status}`}
+                          value={app.status}
+                          disabled={busyId === app._id}
+                          onChange={(e) => handleStatusChange(app, e.target.value)}
+                          aria-label={`Status for ${app.company}`}
+                        >
+                          {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                        </select>
+                      </td>
+                      <td>{formatDate(app.appliedDate)}</td>
+                      <td>
+                        <span className={overdue ? 'overdue-date' : ''}>
+                          {formatDate(app.followUpDate)}
+                          {overdue && <span className="overdue-tag">Overdue</span>}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          {confirming ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                disabled={busyId === app._id}
+                                onClick={() => handleDelete(app)}
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => setConfirmDeleteId(null)}
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <Link to={`/applications/${app._id}/edit`} className="btn btn-ghost btn-sm">Edit</Link>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                disabled={busyId === app._id}
+                                onClick={() => setConfirmDeleteId(app._id)}
+                              >
+                                Delete
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

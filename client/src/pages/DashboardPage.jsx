@@ -24,6 +24,7 @@ export default function DashboardPage() {
   const responded = stats.counts.interview + stats.counts.offer + stats.counts.rejected;
   const sent = stats.total - stats.counts.wishlist;
   const responseRate = sent ? Math.round((responded / sent) * 100) : 0;
+  const overdue = stats.overdueFollowUps || [];
 
   return (
     <>
@@ -44,11 +45,42 @@ export default function DashboardPage() {
       ) : (
         <>
           <section className="stat-row">
-            <div className="card stat"><span className="stat-value">{stats.total}</span><span className="muted">Total tracked</span></div>
-            <div className="card stat"><span className="stat-value">{active}</span><span className="muted">In progress</span></div>
-            <div className="card stat"><span className="stat-value">{stats.counts.offer}</span><span className="muted">Offers</span></div>
-            <div className="card stat"><span className="stat-value">{responseRate}%</span><span className="muted">Response rate</span></div>
+            <Link to="/applications" className="card stat stat-link">
+              <span className="stat-value">{stats.total}</span>
+              <span className="muted">Total tracked</span>
+            </Link>
+            <Link to="/applications?status=applied" className="card stat stat-link">
+              <span className="stat-value">{active}</span>
+              <span className="muted">In progress</span>
+            </Link>
+            <Link to="/applications?status=offer" className="card stat stat-link">
+              <span className="stat-value">{stats.counts.offer}</span>
+              <span className="muted">Offers</span>
+            </Link>
+            <div className="card stat">
+              <span className="stat-value">{responseRate}%</span>
+              <span className="muted">Response rate</span>
+            </div>
           </section>
+
+          {overdue.length > 0 && (
+            <section className="card card-overdue">
+              <h2 className="overdue-heading">Overdue follow-ups ({overdue.length})</h2>
+              <ul className="list">
+                {overdue.map((a) => (
+                  <li key={a._id}>
+                    <Link to={`/applications/${a._id}/edit`}>
+                      <strong>{a.company}</strong> · {a.role}
+                    </Link>
+                    <span className="list-meta">
+                      <StatusBadge status={a.status} />
+                      <span className="overdue-date">{formatDate(a.followUpDate)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="card">
             <h2>By status</h2>
